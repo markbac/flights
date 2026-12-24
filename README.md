@@ -2,7 +2,8 @@
 
 Planes nearby on a live map, with an API for home displays. No account or key needed, and nothing is written to disk.
 
-- Positions from [adsb.lol](https://adsb.lol) (ODbL), every 15 seconds, but only while something is asking.
+- Positions from [adsb.lol](https://adsb.lol) (ODbL), every 15 seconds, but only while something is asking. adsb.lol allows
+  500 asks a day; when it says "too many", [adsb.fi](https://adsb.fi) is used until adsb.lol's limit resets.
 - Routes and aircraft from [adsbdb.com](https://www.adsbdb.com). Routes go by callsign, so now and then one is wrong.
 - Photos from [planespotters.net](https://www.planespotters.net), kept in memory for 5 minutes at most. **Always show the credit.**
 - Map from OpenStreetMap, drawn with Leaflet (`app/web/leaflet`, BSD licence).

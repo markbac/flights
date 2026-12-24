@@ -104,6 +104,27 @@ class Polling(unittest.TestCase):
         self.sky.poll()
         self.assertEqual(self.sky.due(), 15)
 
+    def test_uses_the_next_source_while_one_is_busy(self):
+        import urllib.error
+        busy = urllib.error.HTTPError("u", 429, "Too Many Requests", {"x-ratelimit-reset": "600"}, None)
+
+        def fetch(url):
+            self.asked.append(url)
+            if "adsb.lol" in url:
+                raise busy
+            return {"ac": [ac()]}
+        self.sky.fetch = fetch
+        self.sky.view(wait=False)
+        self.sky.poll()
+        self.assertEqual(len(self.sky.view(False)["planes"]), 1)
+        self.assertEqual(["adsb.lol" in u for u in self.asked], [True, False])
+        self.clock.t += 15
+        self.sky.poll()  # adsb.lol is left alone until its limit resets
+        self.assertEqual(["adsb.lol" in u for u in self.asked], [True, False, False])
+        self.clock.t += 600
+        self.sky.poll()
+        self.assertTrue("adsb.lol" in self.asked[3])
+
     def test_ages(self):
         self.assertEqual([self.sky.view(False)[k] for k in ("at", "stale", "planes")], [None, True, []])
         self.sky.poll()

@@ -1,4 +1,5 @@
-"""Planes nearby, from adsb.lol. Polls only while somebody is asking, and keeps nothing on disk."""
+"""Planes nearby, from adsb.lol (or adsb.fi while adsb.lol is busy). Polls only while somebody is asking, and keeps
+nothing on disk."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ import math
 import re
 import threading
 import time
+import urllib.error
 
 log = logging.getLogger("sky")
 EVERY = 15  # seconds between polls
@@ -47,9 +49,28 @@ def away(lat1, lon1, lat2, lon2) -> tuple[float, float]:
     return 12742 * math.asin(math.sqrt(h)), math.degrees(turn) % 360
 
 
-def query(lat: float, lon: float, radius_km: float) -> str:
+# Free sources with the same reply. adsb.lol allows 500 asks a day; when it says "too many" the next one is used
+# until adsb.lol's limit resets.
+SOURCES = (
+    ("adsb.lol", "https://api.adsb.lol/v2/point/{lat}/{lon}/{nm}"),
+    ("adsb.fi", "https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/{nm}"),
+)
+REST = 3600  # seconds to leave a source alone after "too many" when it doesn't say for how long
+
+
+def query(lat: float, lon: float, radius_km: float, source: int = 0) -> str:
     """The address to ask. The position is rounded to about 10 km, so the circle is made 8 km bigger to still cover ours."""
-    return f"https://api.adsb.lol/v2/point/{round(lat, 1)}/{round(lon, 1)}/{math.ceil((radius_km + 8) / 1.852)}"
+    return SOURCES[source][1].format(lat=round(lat, 1), lon=round(lon, 1), nm=math.ceil((radius_km + 8) / 1.852))
+
+
+def rest_for(err) -> float | None:
+    """Seconds to leave a source alone after this error, or None if it wasn't a "too many requests"."""
+    if not isinstance(err, urllib.error.HTTPError) or err.code != 429:
+        return None
+    try:
+        return max(60.0, min(86400.0, float((err.headers or {}).get("x-ratelimit-reset") or REST)))
+    except (TypeError, ValueError):
+        return float(REST)
 
 
 def parse(reply, lat: float, lon: float, radius_km: float) -> list[dict]:
@@ -89,6 +110,7 @@ class Sky(threading.Thread):
         self.fails = 0
         self.planes: list[dict] = []
         self.trails: dict[str, list] = {}
+        self.resting: dict[int, float] = {}  # source -> time it may be asked again
 
     def due(self):
         """Seconds until the next poll, or None while nobody is asking."""
@@ -106,10 +128,24 @@ class Sky(threading.Thread):
                     continue
             self.poll()
 
+    def ask(self):
+        """The reply from the first source that isn't resting. Raises the last error if none answers."""
+        now, last = self.clock(), None
+        ready = [i for i in range(len(SOURCES)) if self.resting.get(i, 0) <= now] or [min(self.resting, key=self.resting.get)]
+        for i in ready:
+            try:
+                return parse(self.fetch(query(self.cfg.lat, self.cfg.lon, self.cfg.radius, i)), self.cfg.lat, self.cfg.lon,
+                             self.cfg.radius)
+            except Exception as e:
+                rest, last = rest_for(e), e
+                if rest is not None:
+                    self.resting[i] = now + rest
+                    log.warning("%s says too many requests; leaving it for %d min", SOURCES[i][0], rest // 60)
+        raise last
+
     def poll(self):
         try:
-            planes = parse(self.fetch(query(self.cfg.lat, self.cfg.lon, self.cfg.radius)), self.cfg.lat, self.cfg.lon,
-                           self.cfg.radius)
+            planes = self.ask()
         except Exception as e:  # the source can be down in any number of ways
             with self.cond:
                 self.fails += 1

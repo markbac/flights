@@ -40,8 +40,8 @@ const shown = () => planes.filter((p) => showGround || !p.on_ground);
 const map = L.map("map", { zoomControl: false, attributionControl: false, zoomSnap: 0.5 }).setView([54, -2], 6);
 L.control.zoom({ position: "topleft" }).addTo(map);
 const credit = L.control.attribution({ prefix: false }).addTo(map);
-credit.addAttribution(framed ? "© OpenStreetMap contributors · Flights: adsb.lol (ODbL), adsbdb.com"
-  : '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Flights: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL), <a href="https://www.adsbdb.com" target="_blank" rel="noopener">adsbdb.com</a>');
+credit.addAttribution(framed ? "© OpenStreetMap contributors · Flights: adsb.lol (ODbL), adsb.fi, adsbdb.com"
+  : '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Flights: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL), <a href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a>, <a href="https://www.adsbdb.com" target="_blank" rel="noopener">adsbdb.com</a>');
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 17 }).addTo(map);
 map.on("click", () => pick(null));
 /** Keep the whole circle in view as the page changes size, until somebody moves the map. */
