@@ -14,6 +14,8 @@ import urllib.error
 from collections import OrderedDict, deque
 from urllib.parse import urlsplit
 
+from sky import number
+
 log = logging.getLogger("lookups")
 DAY, HOUR, SOON = 86400, 3600, 300
 PHOTO_LIFE, PHOTO_AGAIN = 300, 270
@@ -114,7 +116,10 @@ class Lookups:
         def place(p):
             p = p or {}
             code = p.get("iata_code") or p.get("icao_code")
-            return {"code": code, "city": p.get("municipality") or p.get("name") or code} if code else None
+            lat, lon = number(p.get("latitude")), number(p.get("longitude"))
+            known = lat is not None and lon is not None
+            return {"code": code, "city": p.get("municipality") or p.get("name") or code, "lat": round(lat, 4) if known else None,
+                    "lon": round(lon, 4) if known else None} if code else None
         return {"airline": (r.get("airline") or {}).get("name"), "origin": place(r.get("origin")),
                 "destination": place(r.get("destination"))}
 

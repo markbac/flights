@@ -8,7 +8,7 @@ const GROUND = "#777";
 const SHAPE = "M16 2c1.300 0 2.200 1.600 2.200 3.500V11l10 6.200V20l-10-3v6.300l3 2.200V28L16 26.500 10.800 28v-2.500l3-2.200V17l-10 3v-2.800l10-6.200V5.500C13.800 3.600 14.700 2 16 2z";
 let planes = [], picked = null, showGround = false, stale = true, timer, latest = 0, ring, moved = false;
 const markers = new Map(), preloaded = new Map();
-let trail;
+let trail, route;
 
 /** Make an element. Text is never parsed as HTML. */
 function h(tag, attrs, ...kids) {
@@ -68,9 +68,39 @@ function drawMarkers() {
     m.setZIndexOffset(p.id === picked ? 1000 : 0);
   }
   for (const [id, m] of markers) if (!seen.has(id)) { m.remove(); markers.delete(id); }
+  drawRoute();
   trail?.remove();
   const p = current();
   trail = p && p.trail.length > 1 ? L.polyline(p.trail, { color: color(p), weight: 4, opacity: 0.7, interactive: false }).addTo(map) : null;
+}
+/** Points along the shortest path over the globe. Longitudes carry on past 180 instead of jumping to the other side. */
+function arc([lat1, lon1], [lat2, lon2]) {
+  const rad = Math.PI / 180, STEPS = 64;
+  const xyz = (lat, lon) => [Math.cos(lat * rad) * Math.cos(lon * rad), Math.cos(lat * rad) * Math.sin(lon * rad), Math.sin(lat * rad)];
+  const a = xyz(lat1, lon1), b = xyz(lat2, lon2), points = [[lat1, lon1]];
+  const d = Math.acos(Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+  if (d < 1e-6) return points;
+  for (let i = 1; i <= STEPS; i++) {
+    const f = Math.sin(d * (1 - i / STEPS)), g = Math.sin(d * i / STEPS), [x, y, z] = a.map((v, j) => v * f + b[j] * g);
+    const last = points[i - 1][1], lon = Math.atan2(y, x) / rad;
+    points.push([Math.atan2(z, Math.hypot(x, y)) / rad, lon + 360 * Math.round((last - lon) / 360)]);
+  }
+  return points;
+}
+/** The tapped plane's route: solid from where it left, dashed to where it's going. The map stays where it is. */
+function drawRoute() {
+  route?.remove();
+  route = null;
+  const p = picked && current();
+  if (!p) return;
+  route = L.layerGroup().addTo(map);
+  for (const [end, dashArray] of [[p.origin, null], [p.destination, "8 10"]]) {
+    if (end?.lat == null) continue;
+    const points = arc([p.lat, p.lon], [end.lat, end.lon]);
+    L.polyline(points, { className: "way", weight: 3, opacity: 0.8, dashArray, interactive: false }).addTo(route);
+    L.circleMarker(points.at(-1), { className: "airport", radius: 6, weight: 3, fillOpacity: 1, interactive: false })
+      .bindTooltip(h("span", {}, end.city), { permanent: true, direction: "top", offset: [0, -6] }).addTo(route);
+  }
 }
 /** The tapped plane, or else the nearest one flying. */
 const current = () => shown().find((p) => p.id === picked) || planes.find((p) => !p.on_ground) || null;
@@ -118,7 +148,8 @@ async function pick(id) {
       if (!r.ok) return;
       const p = await r.json(), i = planes.findIndex((x) => x.id === id);
       if (i < 0 || picked !== id) return;
-      const more = p.photo && !planes[i].photo || p.airline !== planes[i].airline || p.model !== planes[i].model;
+      const more = p.photo && !planes[i].photo || p.airline !== planes[i].airline || p.model !== planes[i].model
+        || p.origin?.code !== planes[i].origin?.code || p.destination?.code !== planes[i].destination?.code;
       planes[i] = p;
       if (more) draw();
       if (p.photo && p.model && p.airline) return;
