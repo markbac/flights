@@ -28,6 +28,8 @@ function shape(color, turn) {
   s.append(p);
   return s;
 }
+/** Icon width in pixels. It follows the wingspan, gently: true scale would make small planes too small to see. */
+const size = (p) => Math.round(4 + 5.8 * Math.sqrt(Math.min(80, Math.max(9, p.span_m || 30))));
 const whole = (n) => Math.round(n).toLocaleString("en-GB");
 const color = (p) => p.on_ground ? GROUND : BANDS.find((b) => (p.alt_ft ?? 0) < b[0])[1];
 const miles = (p) => { const m = p.dist_km * 0.621371; return `${m < 10 ? m.toFixed(1) : Math.round(m)} miles ${p.from}`; };
@@ -53,7 +55,9 @@ function drawMarkers() {
   const seen = new Set();
   for (const p of shown()) {
     seen.add(p.id);
-    const icon = L.divIcon({ className: "plane" + (p.id === picked ? " picked" : ""), iconSize: [48, 48], html: shape(color(p), p.heading) });
+    const drawing = shape(color(p), p.heading);
+    drawing.style.setProperty("--size", size(p));
+    const icon = L.divIcon({ className: "plane" + (p.id === picked ? " picked" : ""), iconSize: [48, 48], html: drawing });
     let m = markers.get(p.id);
     if (m) m.setLatLng([p.lat, p.lon]).setIcon(icon);
     else {

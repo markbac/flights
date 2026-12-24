@@ -28,7 +28,8 @@ Settings are in `.env`: see `.env.example`.
 
 Any value can be `null`. An empty `planes` with `stale: true` means there is no data, not an empty sky.
 
-- **`GET /api/flights`**: every plane in range, nearest first, with position, trail, route, model and photo.
+- **`GET /api/flights`**: every plane in range, nearest first, with position, trail, route, model, photo
+  and `span_m`, the wingspan in metres (from the type, or else roughly from its size class; `null` if neither is known).
 - **`GET /api/flights/<id>`**: one plane. Its details are looked up in the background, so ask again a second later.
 - **`GET /api/photo/<id>.jpg`**: a photo up to 420 pixels wide, or 404.
 - **`GET /api/health`**: the service is running. `data_age` is the age of the positions in seconds.

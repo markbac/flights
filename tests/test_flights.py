@@ -50,6 +50,12 @@ class Parsing(unittest.TestCase):
         got = sky.parse({"ac": [ac(1, 0.4), ac(2, 0.1), ac(3, 0.46)]}, LAT, LON, 50)
         self.assertEqual([p["id"] for p in got], ["400002", "400001"])
 
+    def test_wingspan(self):
+        got = sky.parse({"ac": [ac(1, t="C172"), ac(2, t="A388", category="A5"), ac(3, t="ZZZZ", category="A5"), ac(4, t=None),
+                                ac(5, t="ZZZZ", category=["x"])]}, LAT, LON, 50)
+        self.assertEqual([p["span_m"] for p in got], [11, 80, 60, None, None])
+        self.assertTrue(all(9 <= m <= 80 for m in sky.SPANS.values()))
+
     def test_compass(self):
         self.assertEqual([sky.compass(x) for x in (0, 22, 23, 180, 315, 337, 338, 359.9)],
                          ["N", "N", "NE", "S", "NW", "NW", "N", "N"])

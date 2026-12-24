@@ -14,6 +14,16 @@ QUIET = 120  # stop polling this long after the last request
 FRESH, GONE = 60, 180  # seconds: normal up to the first, no planes shown after the second
 TRAIL = 300
 HEX = re.compile(r"~?[0-9a-f]{6}")
+# Wingspans in metres, to draw each plane at a fitting size. Types not listed go by the size class they broadcast.
+SPANS = {t: m for m, types in {
+    80: "A388", 68: "A225 AN22", 73: "A124", 72: "B778 B779", 68.4: "B748", 64.4: "B744", 65: "A359 A35K B77W B77L", 61: "B772 B773",
+    64: "A332 A333 A338 A339", 60: "A342 A343 B788 B789 B78X", 63.5: "A345 A346", 52: "MD11 C17", 48: "B762 B763 B764", 45: "A306 A310",
+    42: "A400", 40: "C130 C30J", 38: "B752 B753", 36: "A318 A319 A320 A321 A19N A20N A21N B736 B737 B738 B739 B37M B38M B39M",
+    35: "BCS1 BCS3 E195 E295 E290", 29: "E190 F100 B733 B734 B735 GLF5 GLEX GL5T", 28: "DH8D GLF6", 26: "E170 E75L E75S B461 B462 B463 RJ85 RJ1H",
+    27: "AT75 AT76 AT72 AT45 AT43", 24: "CRJ9 CRJX CRJ7", 21: "CRJ2 E145 E135 SF34 F2TH FA7X CL60", 17: "BE20 B350 C56X C680 PC12 PC24",
+    14: "C25A C25B C25C C510 C525 E55P", 11: "C172 C152 C182 P28A SR20 SR22 DA40 PA28 EC35 EC45 A109 A139", 9: "RV7 RV8 R44 R22"}.items()
+    for t in types.split()}
+CLASSES = {"A1": 11, "A2": 20, "A3": 35, "A4": 38, "A5": 60, "A6": 12, "A7": 12, "B1": 16, "B4": 9}
 DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 
@@ -59,10 +69,11 @@ def parse(reply, lat: float, lon: float, radius_km: float) -> list[dict]:
         ground = a.get("alt_baro") == "ground"
         text = {k: str(a.get(j) or "").strip()[:12] or None for k, j in (("callsign", "flight"), ("registration", "r"), ("type", "t"))}
         climb = number(a.get("baro_rate"))
+        span = SPANS.get((text["type"] or "").upper()) or CLASSES.get(str(a.get("category")))
         out.append({"id": a["hex"], **text, "lat": round(y, 5), "lon": round(x, 5), "alt_ft": 0 if ground else whole(a.get("alt_baro")),
                     "on_ground": ground, "speed_kt": whole(a.get("gs")),
                     "climb_fpm": whole(climb if climb is not None else a.get("geom_rate")),
-                    "heading": whole(a.get("track") if number(a.get("track")) is not None else a.get("true_heading")),
+                    "span_m": span, "heading": whole(a.get("track") if number(a.get("track")) is not None else a.get("true_heading")),
                     "dist_km": round(km, 1), "bearing": round(bearing) % 360, "from": compass(bearing)})
     return sorted(out, key=lambda p: p["dist_km"])
 

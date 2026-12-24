@@ -130,6 +130,8 @@ under 1.5 KB for 5 planes:
    Updated 6 s ago        (c) OpenStreetMap, adsb.lol
 ```
 
+- Icons are sized by wingspan (asked for on 2026-12-24): a table of common types, or else the broadcast size class. The scale is
+  softened so that light aircraft can still be seen and tapped.
 - Plane icons point the way they are heading and are coloured by height, with a small key.
 - Tapping a plane shows its details and trail. Tap targets are at least 44 px for the wall screen.
 - The details include the photo with its credit. The page loads the nearest 5 planes' photos ahead of time and the browser
