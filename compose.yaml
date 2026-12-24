@@ -1,12 +1,13 @@
-# Flights: planes nearby, for the map page, LumaBoard and ESP devices. See src/README.md
+# Flights: planes nearby, for the map page, LumaBoard and ESP devices. See README.md
 services:
   flights:
-    build: ./src
+    build: ${SOURCE:-.}
     image: flights:local
     container_name: flights
     restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
     ports:
-      - "8104:8104"
+      - "${PORT:-8104}:${PORT:-8104}"
     env_file: .env
     read_only: true
     cap_drop:
