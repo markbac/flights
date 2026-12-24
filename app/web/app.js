@@ -40,8 +40,8 @@ const shown = () => planes.filter((p) => showGround || !p.on_ground);
 const map = L.map("map", { zoomControl: false, attributionControl: false, zoomSnap: 0.5 }).setView([54, -2], 6);
 L.control.zoom({ position: "topleft" }).addTo(map);
 const credit = L.control.attribution({ prefix: false }).addTo(map);
-credit.addAttribution(framed ? "© OpenStreetMap contributors · Flights: adsb.lol (ODbL), adsb.fi, adsbdb.com"
-  : '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Flights: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL), <a href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a>, <a href="https://www.adsbdb.com" target="_blank" rel="noopener">adsbdb.com</a>');
+credit.addAttribution(framed ? "© OpenStreetMap contributors · Flights: adsb.lol (ODbL), adsb.fi, adsbdb.com, OpenSky Network"
+  : '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Flights: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL), <a href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a>, <a href="https://www.adsbdb.com" target="_blank" rel="noopener">adsbdb.com</a>, <a href="https://opensky-network.org" target="_blank" rel="noopener">OpenSky Network</a>');
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 17 }).addTo(map);
 map.on("click", () => pick(null));
 /** Keep the whole circle in view as the page changes size, until somebody moves the map. */
@@ -87,19 +87,42 @@ function arc([lat1, lon1], [lat2, lon2]) {
   }
   return points;
 }
-/** The tapped plane's route: solid from where it left, dashed to where it's going. The map stays where it is. */
+/** Rough distance in km, for telling whether two points are near each other. */
+function km([lat1, lon1], [lat2, lon2]) {
+  const x = (lon2 - lon1) * Math.cos((lat1 + lat2) * Math.PI / 360);
+  return 111.2 * Math.hypot(lat2 - lat1, x);
+}
+/** The same points with longitudes that don't jump at 180 degrees, ending at the given longitude. */
+function unwrap(points, end) {
+  const out = points.map(([lat, lon]) => [lat, lon]);
+  let next = end;
+  for (let i = out.length - 1; i >= 0; i--) next = out[i][1] += 360 * Math.round((next - out[i][1]) / 360);
+  return out;
+}
+/** The way the plane has come, and whether it starts at the departure airport: the path flown where it is known, otherwise
+ * straight from the airport. A path heard first in the air (OpenSky's receivers don't cover everywhere) is joined to the
+ * airport by a straight line. One that takes off somewhere else shows the route looked up is wrong, so it stands alone. */
+function flown(p) {
+  const here = [p.lat, p.lon], from = p.origin?.lat != null ? [p.origin.lat, p.origin.lon] : null;
+  if (!p.path?.length) return from && { line: arc(here, from).reverse(), atOrigin: true };
+  const line = [...p.path, ...p.trail, here], near = from && km(from, line[0]) <= 20;
+  if (from && !near && !p.path_takeoff) line.unshift(...arc(line[0], from).reverse().slice(0, -1));
+  return { line: unwrap(line, p.lon), atOrigin: !!from && (near || !p.path_takeoff) };
+}
+/** The tapped plane's route: solid along the way it has come, dashed on to where it's going. The map stays where it is. */
 function drawRoute() {
   route?.remove();
   route = null;
   const p = picked && current();
   if (!p) return;
   route = L.layerGroup().addTo(map);
-  for (const [end, dashArray] of [[p.origin, null], [p.destination, "8 10"]]) {
-    if (end?.lat == null) continue;
-    const points = arc([p.lat, p.lon], [end.lat, end.lon]);
+  const came = flown(p), to = p.destination?.lat != null && arc([p.lat, p.lon], [p.destination.lat, p.destination.lon]);
+  for (const [points, stop, name, dashArray] of [[came?.line, came?.line[0], came?.atOrigin && p.origin.city, null],
+    [to, to && to.at(-1), p.destination?.city, "8 10"]]) {
+    if (!points || points.length < 2) continue;
     L.polyline(points, { className: "way", weight: 3, opacity: 0.8, dashArray, interactive: false }).addTo(route);
-    L.circleMarker(points.at(-1), { className: "airport", radius: 6, weight: 3, fillOpacity: 1, interactive: false })
-      .bindTooltip(h("span", {}, end.city), { permanent: true, direction: "top", offset: [0, -6] }).addTo(route);
+    const dot = L.circleMarker(stop, { className: "airport", radius: 6, weight: 3, fillOpacity: 1, interactive: false }).addTo(route);
+    if (name) dot.bindTooltip(h("span", {}, name), { permanent: true, direction: "top", offset: [0, -6] });
   }
 }
 /** The tapped plane, or else the nearest one flying. */
@@ -149,10 +172,11 @@ async function pick(id) {
       const p = await r.json(), i = planes.findIndex((x) => x.id === id);
       if (i < 0 || picked !== id) return;
       const more = p.photo && !planes[i].photo || p.airline !== planes[i].airline || p.model !== planes[i].model
-        || p.origin?.code !== planes[i].origin?.code || p.destination?.code !== planes[i].destination?.code;
+        || p.origin?.code !== planes[i].origin?.code || p.destination?.code !== planes[i].destination?.code
+        || !!p.path !== !!planes[i].path;
       planes[i] = p;
       if (more) draw();
-      if (p.photo && p.model && p.airline) return;
+      if (p.photo && p.model && p.airline && p.path) return;
     } catch { return; }
   }
 }
@@ -166,7 +190,7 @@ async function load() {
   clearTimeout(timer);
   if (document.hidden) return;
   try {
-    const r = await fetch("/api/flights", { signal: AbortSignal.timeout(12000) });
+    const r = await fetch("/api/flights" + (picked ? "?picked=" + encodeURIComponent(picked) : ""), { signal: AbortSignal.timeout(12000) });
     if (!r.ok) throw new Error(r.status);
     const d = await r.json();
     if (!ring) {

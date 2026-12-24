@@ -163,6 +163,13 @@ PHOTO = {"photos": [{"thumbnail_large": {"src": "https://t.plnspttrs.net/1/2_280
 JPEG = b"\xff\xd8\xff" + b"0" * 100
 
 
+def track(end, callsign="TST12   ", n=3):
+    """An OpenSky path that ended at this time: n points, a minute apart, with an odd one and one out of order."""
+    path = [[end - 60 * (n - 1 - i), LAT - 1 + i * 0.01, LON + 0.123456, 3000, 90, False] for i in range(n)]
+    return {"icao24": "400001", "callsign": callsign, "startTime": path[0][0], "endTime": end,
+            "path": [path[0], [end, None, 1, 0, 0, False], "x", [path[0][0] - 5, 1, 1], *path[1:]]}
+
+
 def http(code):
     return urllib.error.HTTPError("https://x", code, "", {}, None)
 
@@ -208,6 +215,50 @@ class LookingUp(unittest.TestCase):
         self.look.want(kind, "400001")
         self.run_all()
         return len(self.asked) > n
+
+    def test_path_flown(self):
+        self.replies["opensky"] = track(self.clock.t - 100)
+        self.look.want("track", "400001")
+        self.run_all()
+        self.assertIn("opensky-network.org/api/tracks/all?icao24=400001&time=0", self.asked[0])
+        t = self.look.get("track", "400001")
+        self.assertEqual((t["callsign"], t["takeoff"]), ("TST12", False))
+        self.assertEqual([x[0] for x in t["points"]], [self.clock.t - 220, self.clock.t - 160, self.clock.t - 100])
+        self.assertEqual(t["points"][0][1:], [round(LAT - 1, 4), round(LON + 0.123456, 4)])
+        self.assertFalse(self.tries("track", 80))
+        self.assertTrue(self.tries("track", 91))  # it grows as the plane flies
+
+    def test_path_flown_from_the_ground(self):
+        self.replies["opensky"] = r = track(self.clock.t)
+        r["path"][0][3] = 300
+        self.look.want("track", "400001")
+        self.run_all()
+        self.assertTrue(self.look.get("track", "400001")["takeoff"])
+
+    def test_path_flown_limits(self):
+        self.replies["opensky"] = track(self.clock.t - 1801)  # an earlier flight
+        self.look.want("track", "400001")
+        self.run_all()
+        self.assertIsNone(self.look.get("track", "400001"))
+        self.clock.t += 601
+        self.replies["opensky"] = track(self.clock.t, n=1000)
+        self.look.want("track", "400001")
+        self.run_all()
+        points = self.look.get("track", "400001")["points"]
+        self.assertEqual((len(points), points[-1][0]), (lookups.TRACK_POINTS, self.clock.t))
+
+    def test_path_flown_too_many_requests(self):
+        self.replies["opensky"] = http(429)
+        self.look.want("track", "400001")
+        self.run_all()
+        n = len(self.asked)
+        self.clock.t += 3500
+        self.look.want("track", "400002")
+        self.run_all()
+        self.assertEqual(len(self.asked), n)  # leaves OpenSky alone for an hour
+        self.look.want("route", "TST12")  # other lookups carry on
+        self.run_all()
+        self.assertEqual(len(self.asked), n + 1)
 
     def test_how_long_answers_last(self):
         self.assertFalse(self.tries("aircraft", 86000))
@@ -321,6 +372,25 @@ class Web(unittest.TestCase):
             pass
         self.assertIsNotNone(self.json("/api/flights/400008")["photo"])
         self.assertEqual(self.get("/api/flights/abcdef")[0], 404)
+
+    def test_path_flown(self):
+        import time
+        self.assertIsNone(self.json("/api/flights")["planes"][1]["path"])
+        self.replies["opensky"] = track(time.time() + 30, callsign="TST1")  # it carries on into the trail
+        self.json("/api/flights/400001")
+        while self.app.look.step():
+            pass
+        p = self.json("/api/flights")["planes"][1]
+        self.assertEqual(p["path"], [[round(LAT - 1, 4), round(LON + 0.1235, 4)], [round(LAT - 0.99, 4), round(LON + 0.1235, 4)]])
+        self.assertEqual((len(p["trail"]), p["path_takeoff"]), (1, False))
+        self.assertTrue(any("opensky" in u for u in self.asked))
+        self.replies["opensky"] = track(time.time(), callsign="OTHER1")  # the plane's flight before this one
+        self.app.look.cache.clear()
+        self.json("/api/flights?picked=400001")
+        while self.app.look.step():
+            pass
+        self.assertIsNone(self.json("/api/flights")["planes"][1]["path"])
+        self.assertIsNone(self.json("/api/flights?picked=../x")["planes"][1]["path"])
 
     def test_photo(self):
         self.assertEqual(self.get("/api/photo/400001.jpg")[0], 404)
