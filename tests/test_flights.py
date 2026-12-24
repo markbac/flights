@@ -155,7 +155,8 @@ class Polling(unittest.TestCase):
         self.assertEqual(self.sky.view()["planes"], [])
 
 
-ROUTE = {"response": {"flightroute": {"airline": {"name": "Example Air"}, "origin": {"iata_code": "AAA", "municipality": "Aville"},
+ROUTE = {"response": {"flightroute": {"airline": {"name": "Example Air"}, "origin": {"iata_code": "AAA", "municipality": "Aville",
+                                                                 "latitude": 11.12341, "longitude": -20.5},
                                       "destination": {"iata_code": "", "icao_code": "BBBB", "municipality": "Btown"}}}}
 PHOTO = {"photos": [{"thumbnail_large": {"src": "https://t.plnspttrs.net/1/2_280.jpg"}, "photographer": "A <b>Person</b>",
                      "link": "https://www.planespotters.net/photo/2/x?utm_source=api"}]}
@@ -191,8 +192,10 @@ class LookingUp(unittest.TestCase):
             self.look.want(kind, key)  # once is enough
         self.run_all()
         self.assertEqual(len(self.asked), 4)
-        self.assertEqual(self.look.get("route", "TST12"), {"airline": "Example Air", "origin": {"code": "AAA", "city": "Aville"},
-                                                           "destination": {"code": "BBBB", "city": "Btown"}})
+        self.assertEqual(self.look.get("route", "TST12"), {"airline": "Example Air", "origin": {"code": "AAA", "city": "Aville", "lat": 11.1234,
+                                                                                                  "lon": -20.5},
+                                                           "destination": {"code": "BBBB", "city": "Btown", "lat": None,
+                                                                           "lon": None}})
         self.assertEqual(self.look.get("aircraft", "400001"), "Airbus A320 214")
         self.assertEqual(self.look.get("photo", "400001")["jpeg"], JPEG)
 

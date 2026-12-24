@@ -6,6 +6,8 @@ Planes nearby on a live map, with an API for home displays. No account or key ne
   500 asks a day; when it says "too many", [adsb.fi](https://adsb.fi) is used until adsb.lol's limit resets.
 - Routes and aircraft from [adsbdb.com](https://www.adsbdb.com). Routes go by callsign, so now and then one is wrong.
 - Photos from [planespotters.net](https://www.planespotters.net), kept in memory for 5 minutes at most. **Always show the credit.**
+- Tap a plane to see its route: a solid line from where it left and a dashed one to where it's going. These are direct
+  lines, not the path flown. The map stays where it is, so zoom out to see the airports.
 - Map from OpenStreetMap, drawn with Leaflet (`app/web/leaflet`, BSD licence).
 - Read only, with no login. It shows where home is, so keep it on the home network.
 
@@ -37,7 +39,8 @@ Then open `http://<that machine>:8104/`. To show it inside another page, add tha
 
 Any value can be `null`. An empty `planes` with `stale: true` means there is no data, not an empty sky.
 
-- **`GET /api/flights`**: every plane in range, nearest first, with position, trail, route, model, photo
+- **`GET /api/flights`**: every plane in range, nearest first, with position, trail, route (with
+  the airports' positions, `null` if not known), model, photo
   and `span_m`, the wingspan in metres (from the type, or else roughly from its size class; `null` if neither is known).
 - **`GET /api/flights/<id>`**: one plane. Its details are looked up in the background, so ask again a second later.
 - **`GET /api/photo/<id>.jpg`**: a photo up to 420 pixels wide, or 404.
