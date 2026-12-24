@@ -2,7 +2,7 @@
 
 Planes nearby on a live map, with an API for home displays. No account or key needed, and nothing is written to disk.
 
-- Live: http://10.0.11.195:8104/ (Dockge stack `/opt/stacks/flights`: `compose.yaml`, `.env`, `src/` = this folder)
+- Live: http://docker-host:8104/ (Dockge stack `/opt/stacks/flights`: `compose.yaml`, `.env`, `src/` = this folder)
 - Positions from [adsb.lol](https://adsb.lol) (ODbL), every 15 seconds, but only while something is asking.
 - Routes and aircraft from [adsbdb.com](https://www.adsbdb.com). Routes go by callsign, so now and then one is wrong.
 - Photos from [planespotters.net](https://www.planespotters.net), kept in memory for 5 minutes at most. **Always show the credit.**
@@ -40,4 +40,4 @@ Data over a minute old is marked `stale`, and planes disappear after three minut
 
 Tests: `python tests/test_flights.py`. Deploy from Git Bash:
 
-    git archive HEAD | ssh mbacon@10.0.11.195 'tar xf - -C /opt/stacks/flights/src && cd /opt/stacks/flights && docker compose up -d --build'
+    git archive HEAD | ssh user@docker-host 'tar xf - -C /opt/stacks/flights/src && cd /opt/stacks/flights && docker compose up -d --build'
