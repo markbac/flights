@@ -1,4 +1,5 @@
-"""Routes and aircraft from adsbdb.com and photos from planespotters.net, looked up in the background.
+"""Routes and aircraft from adsbdb.com, photos from planespotters.net and the path flown from the OpenSky Network, looked up
+in the background.
 
 Answers live in memory for a limited time. Photos are kept for five minutes at most, and always with their credit.
 """
@@ -21,7 +22,13 @@ DAY, HOUR, SOON = 86400, 3600, 300
 PHOTO_LIFE, PHOTO_AGAIN = 300, 270
 MOST, MOST_PHOTOS, MOST_WAITING = 2000, 60, 200
 JPEG_LIMIT = 500_000
-KEYS = {"route": re.compile(r"[A-Z0-9]{2,8}"), "aircraft": re.compile(r"[0-9a-f]{6}"), "photo": re.compile(r"[0-9a-f]{6}")}
+KEYS = {"route": re.compile(r"[A-Z0-9]{2,8}"), "aircraft": re.compile(r"[0-9a-f]{6}"), "photo": re.compile(r"[0-9a-f]{6}"),
+        "track": re.compile(r"[0-9a-f]{6}")}
+# Seconds an answer lasts and when to ask again, and when to ask again after finding nothing. Paths grow as the plane flies.
+LIVES = {"photo": (PHOTO_LIFE, PHOTO_AGAIN, HOUR), "track": (600, 90, 600)}
+TRACK_POINTS = 400  # at most, along the path flown
+TRACK_OLD = 1800  # seconds: a path that ended longer ago is an earlier flight
+TAKEOFF = 1000  # metres: a path starting this low starts with the take-off
 
 
 class Lookups:
@@ -31,6 +38,7 @@ class Lookups:
         self.cache: OrderedDict = OrderedDict()  # (kind, key): [answer, when it runs out, when to ask again]
         self.waiting: deque = deque()
         self.busy: set = set()
+        self.resting: dict = {}  # kind -> time it may be asked again, after "too many requests"
 
     def start(self, workers=3):
         for i in range(workers):
@@ -51,7 +59,8 @@ class Lookups:
         k = (kind, key)
         with self.cond:
             e = self.cache.get(k)
-            if (e and self.clock() < e[2]) or k in self.busy or len(self.waiting) >= MOST_WAITING:
+            if (e and self.clock() < e[2]) or k in self.busy or len(self.waiting) >= MOST_WAITING \
+                    or self.clock() < self.resting.get(kind, 0):
                 return
             self.busy.add(k)
             self.waiting.append(k)
@@ -73,18 +82,22 @@ class Lookups:
             answer = getattr(self, "_" + k[0])(k[1])
         except urllib.error.HTTPError as e:
             failed = e.code != 404
+            if e.code == 429:
+                with self.cond:
+                    self.resting[k[0]] = self.clock() + HOUR
+                log.warning("%s lookups say too many requests; leaving them for an hour", k[0])
         except Exception as e:
             failed = True
             log.info("%s lookup failed: %s", k[0], e)
         with self.cond:
             now, old = self.clock(), self.cache.get(k)
+            life, again, nothing = LIVES.get(k[0], (DAY, DAY, HOUR))
             if answer is not None:
-                life, again = (PHOTO_LIFE, PHOTO_AGAIN) if k[0] == "photo" else (DAY, DAY)
                 self.cache[k] = [answer, now + life, now + again]
             elif old and old[0] is not None and now < old[1]:
-                old[2] = now + (SOON if failed else HOUR)  # keep it for the rest of its time, and no longer
+                old[2] = now + (SOON if failed else nothing)  # keep it for the rest of its time, and no longer
             else:
-                self.cache[k] = [None, now, now + (SOON if failed else HOUR)]
+                self.cache[k] = [None, now, now + (SOON if failed else nothing)]
             self.cache.move_to_end(k)
             self.busy.discard(k)
             self._tidy()
@@ -140,6 +153,26 @@ class Lookups:
             return None
         jpeg = self.fetch(src, JPEG_LIMIT)
         return {"jpeg": jpeg, "credit": credit[:60], "link": link} if jpeg.startswith(b"\xff\xd8\xff") else None
+
+    def _track(self, plane):
+        """Where the plane has been on its latest flight, as [time, lat, lon], oldest first. OpenSky's own receivers don't
+        cover everywhere, so the path can start late or have gaps."""
+        got = self._json(f"https://opensky-network.org/api/tracks/all?icao24={plane}&time=0")
+        if not isinstance(got, dict) or not isinstance(got.get("path"), list) or (number(got.get("endTime")) or 0) < self.clock() - TRACK_OLD:
+            return None
+        points, takeoff = [], None
+        for x in got["path"]:
+            if isinstance(x, list) and len(x) >= 3 and all(number(v) is not None for v in x[:3]) \
+                    and -90 <= x[1] <= 90 and -180 <= x[2] <= 180 and (not points or x[0] > points[-1][0]):
+                points.append([x[0], round(x[1], 4), round(x[2], 4)])
+                if takeoff is None:
+                    alt = number(x[3]) if len(x) > 3 else None
+                    takeoff = bool(len(x) > 5 and x[5] is True or alt is not None and alt <= TAKEOFF)
+        if len(points) > TRACK_POINTS:
+            step = len(points) / (TRACK_POINTS - 1)
+            points = [points[int(i * step)] for i in range(TRACK_POINTS - 1)] + [points[-1]]
+        callsign = str(got.get("callsign") or "").strip()[:12] or None
+        return {"callsign": callsign, "points": points, "takeoff": takeoff} if points else None
 
     def photo_left(self, plane) -> int:
         """Seconds a photo may still be kept."""

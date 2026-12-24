@@ -77,18 +77,33 @@ class App:
 
     def known(self, p) -> dict:
         r, photo = self.look.get("route", p["callsign"]) or {}, self.look.get("photo", p["id"])
-        return {**p, "airline": r.get("airline"), "origin": r.get("origin"), "destination": r.get("destination"),
+        return {**p, "airline": r.get("airline"), "origin": r.get("origin"), "destination": r.get("destination"), **self.path(p),
                 "model": self.look.get("aircraft", p["id"]),
                 "photo": photo and {"url": f"/api/photo/{p['id']}.jpg", "credit": photo["credit"], "link": photo["link"]}}
 
+    def path(self, p):
+        """path: the path flown before the trail of recent positions, as [lat, lon], or None if not known. path_takeoff: whether
+        it starts with the take-off, rather than where OpenSky's receivers first heard it. A path flown under another callsign
+        is an earlier flight, so it is left out."""
+        t = self.look.get("track", p["id"])
+        if not t or (t["callsign"] and p["callsign"] and t["callsign"] != p["callsign"]):
+            return {"path": None, "path_takeoff": False}
+        trail = self.sky.trails.get(p["id"]) or [[float("inf")]]
+        path = [[lat, lon] for when, lat, lon in t["points"] if when < trail[0][0]] or None
+        return {"path": path, "path_takeoff": bool(path and t["takeoff"])}
+
     # ---- answers
     def flights(self, q):
+        """Every plane. ?picked=<id> keeps the chosen plane's path flown up to date."""
+        if q.get("picked"):
+            self.look.want("track", q["picked"])
         return {**self.view(), "home": {"lat": self.cfg.lat, "lon": self.cfg.lon}, "radius_km": self.cfg.radius}
 
     def one(self, plane):
         p = next((x for x in self.sky.view()["planes"] if x["id"] == plane), None)
         if p:
             self.ask(p)
+            self.look.want("track", p["id"])  # only for a chosen plane: OpenSky allows few asks a day without an account
         return p and self.known(p)
 
     def nearest(self, q):
