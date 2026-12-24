@@ -1,6 +1,6 @@
 # Flights service: design
 
-Date: 2026-12-24. Status: waiting for approval. Size: project.
+Date: 2026-12-24. Status: approved 2026-12-24. Size: project.
 
 ## Why
 
@@ -20,7 +20,7 @@ other.
 
 - History. Nothing about flights is written to disk.
 - Alerts and an ADS-B receiver.
-- Photos on ESP devices, until the photo site's rules on resizing and passing on pictures have been read.
+- Making photos smaller for ESP devices. They can use the photo as it is (420 pixels wide or less).
 - Changing homelab-unified or the existing ESP32 weather display. Both can move over later.
 
 ## What would make it a failure
@@ -73,11 +73,10 @@ restart or a quiet spell.
 They never delay a reply. Found answers are kept in memory for 24 hours, "not found" for 1 hour, and failures are retried
 after 5 minutes. The memory cache holds at most 2,000 entries.
 
-**Photos.** The service looks up the photo's address, photographer and link in the background, for the same planes and with
-the same time limits as the other lookups. It does not download, store or pass on the pictures. Displays load them
-straight from the photo site, which therefore sees the home's internet address, but not its position. The site's rules
-page refuses automated reading, so its rules must be read by a person before this part is built, and the design changed
-if they differ.
+**Photos.** Fetched in the background for the nearest 5 airborne planes and any plane tapped, and kept in memory for at most
+5 minutes, the limit the user gave on 2026-12-24 after being asked to check the photo site's rules. A photo still in use is
+fetched again just before it runs out. Nothing is written to disk. At most 60 are held. Only JPEGs under 500 KB from the
+photo site's own picture server are accepted. Displays get them from `/api/photo/<id>.jpg`, so the photo site sees only 195.
 
 ## API
 
@@ -86,7 +85,7 @@ All replies are JSON and read-only. Units are in the field names.
 **`GET /api/flights`**: `at` (time of the positions), `stale`, `home`, `radius_km`, and `planes`, nearest first. Each plane
 has `id`, `callsign`, `registration`, `type`, `lat`, `lon`, `alt_ft`, `on_ground`, `speed_kt`, `climb_fpm`, `heading`,
 `dist_km`, `bearing`, `from` (such as NW), `trail`, and when known `airline`, `origin`, `destination`, `model` and `photo`
-(`url`, `width`, `height`, `credit`, `link`). Unknown
+(`url`, on this service, `credit` and `link`). Unknown
 values are `null`.
 
 **`GET /api/flights/<id>`**: one plane, and asks for its route and details to be looked up.
@@ -100,6 +99,9 @@ under 1.5 KB for 5 planes:
 ```
 
 `v` changes only if existing keys change meaning, so flashed devices keep working.
+
+**`GET /api/photo/<id>.jpg`**: the photo, or 404 if there is none yet. Whoever shows it must show the credit too. In
+`/api/nearest`, a plane with a photo also has `id` and `by` (the credit).
 
 **`GET /api/health`**: whether the service is running. adsb.lol being down does not make the container unhealthy.
 

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flights</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/leaflet/leaflet.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div id="map" aria-label="Map of planes nearby"></div>
+  <div id="top"><span id="status" role="status">Looking for planes…</span><button id="ground" type="button" aria-pressed="false">On the ground</button></div>
+  <div id="key" aria-label="Colours show height"></div>
+</main>
+<aside id="panel" aria-live="off"></aside>
+<script src="/leaflet/leaflet.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
